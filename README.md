@@ -1,7 +1,6 @@
-# A2A Integration
+# A2A Kit
 
-基于 `a2a-sdk` 的 A2A (Agent-to-Agent) 协议集成实现，支持多种通信协议。
-
+基于 a2a-sdk 的 A2A 协议客户端/服务端集成库，支持 JSON-RPC、REST、gRPC 多协议。
 
 ## 核心模块
 
