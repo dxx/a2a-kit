@@ -1,7 +1,7 @@
 [project]
-name = "a2a-integration"
+name = "a2a-kit"
 version = "0.1.2"
-description = "Implementation of A2A (Agent to Agent) protocol integration based on a2a-sdk"
+description = "A2A protocol integration kit — client, server, multi-protocol"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
