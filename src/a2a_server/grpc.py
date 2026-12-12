@@ -2,6 +2,8 @@
 
 import grpc
 from collections.abc import AsyncIterable
+from contextvars import ContextVar
+from typing import Any
 
 from a2a.server.request_handlers import RequestHandler
 from a2a.server.request_handlers.grpc_handler import DefaultGrpcServerCallContextBuilder
@@ -15,62 +17,85 @@ from a2a.compat.v0_3 import a2a_v0_3_pb2, a2a_v0_3_pb2_grpc
 
 from a2a_common.constants import METHOD_SEND_JSON_RPC_1_0, METHOD_STREAM_JSON_RPC_1_0
 
-# 使用普通 dict 以 id(context) 为 key 存储 method 标记，
-# grpc._cython.cygrpc._ServicerContext 不支持 weakref，因此使用 id()。
-_context_method_map: dict[int, str] = {}
+# 使用 ContextVar 在本次 gRPC 调用所属的协程上下文中传递方法名，
+# 避免全局 dict 的并发/内存泄漏问题。每个 RPC 在独立 task 中执行，
+# 因此 ContextVar 天然按调用隔离。
+_current_grpc_method: ContextVar[str | None] = ContextVar(
+    "a2a_current_grpc_method", default=None
+)
+
+# 由鉴权拦截器写入本次 gRPC 调用的可信身份，builder 读取后搬进 state['auth']。
+current_grpc_auth: ContextVar[Any | None] = ContextVar(
+    "a2a_current_grpc_auth", default=None
+)
 
 
 class GRPCStreamingAwareContextBuilder(DefaultGrpcServerCallContextBuilder):
-    """在 ServerCallContext.state['method'] 中写入本次 gRPC 调用的方法名。"""
+    """在 ServerCallContext.state 中写入本次 gRPC 调用的方法名与可信身份。"""
 
     def build(self, context: grpc.aio.ServicerContext) -> ServerCallContext:
         server_call_context = super().build(context)
-        method = _context_method_map.pop(id(context), None)
+        method = _current_grpc_method.get()
         if method:
             server_call_context.state["method"] = method
+        auth = current_grpc_auth.get()
+        if auth is not None:
+            server_call_context.state["auth"] = auth
         return server_call_context
 
 
 class StreamingAwareGrpcHandler(GrpcHandler):
-    """继承 GrpcHandler，在调用前通过 context id 注入 method 标记。"""
+    """继承 GrpcHandler，在调用前通过 ContextVar 注入 method 标记。"""
 
     async def SendMessage(
         self,
         request: a2a_pb2.SendMessageRequest,
         context: grpc.aio.ServicerContext,
     ) -> a2a_pb2.SendMessageResponse:
-        _context_method_map[id(context)] = METHOD_SEND_JSON_RPC_1_0
-        return await super().SendMessage(request, context)
+        token = _current_grpc_method.set(METHOD_SEND_JSON_RPC_1_0)
+        try:
+            return await super().SendMessage(request, context)
+        finally:
+            _current_grpc_method.reset(token)
 
     async def SendStreamingMessage(
         self,
         request: a2a_pb2.SendMessageRequest,
         context: grpc.aio.ServicerContext,
     ) -> AsyncIterable[a2a_pb2.StreamResponse]:
-        _context_method_map[id(context)] = METHOD_STREAM_JSON_RPC_1_0
-        async for item in super().SendStreamingMessage(request, context):
-            yield item
+        token = _current_grpc_method.set(METHOD_STREAM_JSON_RPC_1_0)
+        try:
+            async for item in super().SendStreamingMessage(request, context):
+                yield item
+        finally:
+            _current_grpc_method.reset(token)
 
 
 class StreamingAwareCompatGrpcHandler(CompatGrpcHandler):
-    """继承 CompatGrpcHandler，在调用前通过 context id 注入 method 标记。"""
+    """继承 CompatGrpcHandler，在调用前通过 ContextVar 注入 method 标记。"""
 
     async def SendMessage(
         self,
         request: a2a_v0_3_pb2.SendMessageRequest,
         context: grpc.aio.ServicerContext,
     ) -> a2a_v0_3_pb2.SendMessageResponse:
-        _context_method_map[id(context)] = METHOD_SEND_JSON_RPC_1_0
-        return await super().SendMessage(request, context)
+        token = _current_grpc_method.set(METHOD_SEND_JSON_RPC_1_0)
+        try:
+            return await super().SendMessage(request, context)
+        finally:
+            _current_grpc_method.reset(token)
 
     async def SendStreamingMessage(
         self,
         request: a2a_v0_3_pb2.SendMessageRequest,
         context: grpc.aio.ServicerContext,
     ) -> AsyncIterable[a2a_v0_3_pb2.StreamResponse]:
-        _context_method_map[id(context)] = METHOD_STREAM_JSON_RPC_1_0
-        async for item in super().SendStreamingMessage(request, context):
-            yield item
+        token = _current_grpc_method.set(METHOD_STREAM_JSON_RPC_1_0)
+        try:
+            async for item in super().SendStreamingMessage(request, context):
+                yield item
+        finally:
+            _current_grpc_method.reset(token)
 
 
 def init_grpc_server(grpc_server: grpc.aio.Server, request_handler: RequestHandler):

@@ -36,6 +36,21 @@ class RequestContext:
     see: https://a2a-protocol.org/latest/specification/#325-metadata
     """
 
+    auth: Any | None = None
+    """服务端鉴权后的可信身份。
+
+    来自 ServerCallContext.state['auth']：HTTP 由鉴权中间件写入 scope['auth']，
+    再由 SDK 默认 builder 搬进 state；gRPC 暂不写入（为 None）。
+    内容由接入方定义，本层仅透传，不做解释。
+    """
+
+    tenant: str = ""
+    """租户标识，来自 ServerCallContext.tenant。
+
+    注意：该值来自请求体（客户端声明）且在 builder 之后被覆盖，**不可用于鉴权**，
+    仅作多租户路由 / 日志等用途。
+    """
+
 
 def build_request_context(context: A2ARequestContext) -> RequestContext:
     # request_metadata = context.metadata
@@ -43,7 +58,7 @@ def build_request_context(context: A2ARequestContext) -> RequestContext:
     params: SendMessageRequest = getattr(context, "_params")
     if params and params.metadata:
         request_metadata = json_format.MessageToDict(params.metadata)
-    
+
     header_parameters = {}
 
     # 提取 headers 参数
@@ -55,8 +70,13 @@ def build_request_context(context: A2ARequestContext) -> RequestContext:
         grpc_context = context.call_context.state.get("grpc_context", None)
         if grpc_context:
             header_parameters = _get_metadata_values(grpc_context)
-    
-    return RequestContext(header_parameters, request_metadata)
+
+    return RequestContext(
+        header_parameters,
+        request_metadata,
+        auth=context.call_context.state.get("auth"),
+        tenant=context.call_context.tenant or "",
+    )
 
 
 def _get_metadata_values(context) -> dict[str, str]:

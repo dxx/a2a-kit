@@ -3,7 +3,7 @@ from a2a_common.constants import (
     PROTOCOL_HTTP_JSON,
     PROTOCOL_GRPC,
     PROTOCOL_VERSION_1_0,
-    PROTOCOL_VERSION_0_3
+    PROTOCOL_VERSION_0_3,
 )
 
 __all__ = [

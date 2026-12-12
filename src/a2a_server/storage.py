@@ -103,7 +103,7 @@ OwnerResolver = Callable[[dict[str, str]], str]
 
 def resolve_user_scope(headers: dict[str, str]) -> str:
     """默认实现根据上下文中的用户解析所有者范围。"""
-    return headers.get("user_id", "") if headers else ""
+    return headers.get("user-id", "") if headers else ""
 
 
 def create_shared_storage(
