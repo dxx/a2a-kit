@@ -10,24 +10,26 @@ from a2a.server.request_handlers.grpc_handler import DefaultGrpcServerCallContex
 from a2a.server.context import ServerCallContext
 from a2a.server.request_handlers import GrpcHandler
 from a2a.compat.v0_3.grpc_handler import CompatGrpcHandler
-from a2a.types import a2a_pb2_grpc
-
-from a2a.types import a2a_pb2
+from a2a.types import a2a_pb2, a2a_pb2_grpc
 from a2a.compat.v0_3 import a2a_v0_3_pb2, a2a_v0_3_pb2_grpc
 
 from a2a_common.constants import METHOD_SEND_JSON_RPC_1_0, METHOD_STREAM_JSON_RPC_1_0
 
-# 使用 ContextVar 在本次 gRPC 调用所属的协程上下文中传递方法名，
-# 避免全局 dict 的并发/内存泄漏问题。每个 RPC 在独立 task 中执行，
-# 因此 ContextVar 天然按调用隔离。
-_current_grpc_method: ContextVar[str | None] = ContextVar(
-    "a2a_current_grpc_method", default=None
-)
 
 # 由鉴权拦截器写入本次 gRPC 调用的可信身份，builder 读取后搬进 state['auth']。
 current_grpc_auth: ContextVar[Any | None] = ContextVar(
     "a2a_current_grpc_auth", default=None
 )
+"""由鉴权拦截器写入本次 gRPC 调用的可信身份，builder 读取后搬进 state['auth']。"""
+
+
+_current_grpc_method: ContextVar[str | None] = ContextVar(
+    "a2a_current_grpc_method", default=None
+)
+"""使用 ContextVar 在本次 gRPC 调用所属的协程上下文中传递方法名，
+避免全局 dict 的并发/内存泄漏问题。每个 RPC 在独立 task 中执行，
+因此 ContextVar 天然按调用隔离。
+"""
 
 
 class GRPCStreamingAwareContextBuilder(DefaultGrpcServerCallContextBuilder):
